@@ -321,7 +321,7 @@ function Get-InstallManifest {
 
     $manifestPath = Join-Path $Root $ManifestName
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        throw "The payload directory '$Root' is missing '$ManifestName'; refusing to install unverified bytes."
+        throw "The payload directory '$Root' is missing '$ManifestName'; refusing to install unverified bytes. Releases that predate '$ManifestName' (v0.1.1 and earlier) do not carry it; install those with the install script bundled in that release's skill archive, or install a release that includes '$ManifestName'."
     }
 
     try {
@@ -565,7 +565,12 @@ try {
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
 
     # Verify the extracted bytes before asking for elevation; the child repeats this check on its payload.
-    $null = Get-InstallManifest -Root $extractRoot -ManifestName $manifestName -SupportedVersion $supportedManifestVersion -Algorithm $manifestAlgorithm -RequiredNames $requiredExecutables
+    try {
+        $null = Get-InstallManifest -Root $extractRoot -ManifestName $manifestName -SupportedVersion $supportedManifestVersion -Algorithm $manifestAlgorithm -RequiredNames $requiredExecutables
+    }
+    catch {
+        throw "Release $($release.tag_name): $($_.Exception.Message)"
+    }
 
     $childArguments = @(
         '-NoProfile'

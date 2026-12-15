@@ -66,6 +66,9 @@ pwsh -NoProfile -File .\skills\soul-computer-use\scripts\install.ps1 `
   -Destination (Join-Path $env:ProgramFiles 'SoulComputerUse')
 ```
 
+> [!NOTE]
+> `main` 上的 `install.ps1` 要求 Release 压缩包根目录包含 `install-manifest.json`。`v0.1.1` 及更早的 Release 没有该文件，脚本会拒绝安装并在错误里点名该 Release；这时请改用该 Release 的 `soul-computer-use-skill.zip` 自带安装脚本（安装到 `%LOCALAPPDATA%`），或按下文手动步骤校验 `SHA256SUMS.txt` 后解压，等包含清单的 Release 发布后再使用上面的命令。
+
 脚本不可用时走手动路径：用 GitHub CLI 下载，再在管理员（提权）PowerShell 中解压到固定目录，也可以从 [Releases](https://github.com/LingyeSoul/SoulComputerUse/releases/latest) 手动下载。
 
 ```powershell

@@ -83,6 +83,8 @@ pwsh -NoProfile -File <skill-dir>\scripts\install.ps1 `
 ```
 
 If post-copy verification or the CLI self-check fails, the installer removes the directory it just populated, so a retry is not refused as "destination is not empty". Declining the UAC prompt leaves the destination unchanged.
+Releases up to `v0.1.1` predate `install-manifest.json` and cannot be installed by this script; it refuses the payload and names the release. Use the `scripts/install.ps1` bundled in that release's skill archive, or verify and extract such a release manually with the steps below.
+
 
 ### Manual path (fallback)
 
@@ -101,7 +103,7 @@ Expand-Archive -LiteralPath $zip -DestinationPath $install -Force
 Get-ChildItem -LiteralPath $install -Recurse -File | Unblock-File
 ```
 
-The directory must end up with the whole archive contents - the five executables in one directory next to the runtime files they were published with, plus `install-manifest.json`:
+For a current release, the directory must end up with the whole archive contents - the five executables in one directory next to the runtime files they were published with, plus `install-manifest.json` (releases up to `v0.1.1` predate the manifest and contain only the executables and runtime files):
 
 ```text
 SoulComputerUse.Host.exe

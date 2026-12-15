@@ -546,14 +546,25 @@ internal sealed class NewSessionHost : IDisposable
             return state;
         }
 
+        int extendedDisconnectReason = 0;
+        if (state == 0)
+        {
+            extendedDisconnectReason = ReadExtendedDisconnectReason(surface);
+            _lastExtendedDisconnectReason = extendedDisconnectReason;
+        }
+
         int createdSessionId = _logonTracker?.CreatedSessionId ?? 0;
         bool loggedOn = _logonTracker?.HasLoggedOnUser() ?? false;
-        (int State, int CreatedSessionId, bool LoggedOn) facts = (state, createdSessionId, loggedOn);
+        (int State, int CreatedSessionId, bool LoggedOn, int ExtendedDisconnectReason) facts =
+            (state, createdSessionId, loggedOn, extendedDisconnectReason);
         if (facts != _lastTracedFacts)
         {
             _lastTracedFacts = facts;
             Console.Error.WriteLine(
                 "trace connected-state=" + state.ToString(CultureInfo.InvariantCulture)
+                + (state == 0
+                    ? " extended-disconnect-reason=" + extendedDisconnectReason.ToString(CultureInfo.InvariantCulture)
+                    : string.Empty)
                 + " created-child-session=" + createdSessionId.ToString(CultureInfo.InvariantCulture)
                 + " logged-on=" + (loggedOn ? "yes" : "no")
                 + " picture=" + DescribePicture());
@@ -562,7 +573,25 @@ internal sealed class NewSessionHost : IDisposable
         return state;
     }
 
-    private (int State, int CreatedSessionId, bool LoggedOn)? _lastTracedFacts;
+    private static int ReadExtendedDisconnectReason(RdpControlSurface surface)
+    {
+        try
+        {
+            return surface.ExtendedDisconnectReason;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // A control version that does not expose the property must not turn diagnostics into a start
+            // failure; the type is enough to tell an unreadable property from a reported zero.
+            Console.Error.WriteLine(
+                "trace extended-disconnect-reason unreadable type=" + error.GetType().Name);
+            return 0;
+        }
+    }
+
+    private (int State, int CreatedSessionId, bool LoggedOn, int ExtendedDisconnectReason)? _lastTracedFacts;
+
+    private int? _lastExtendedDisconnectReason;
 
     private readonly bool _diagnostics =
         Environment.GetEnvironmentVariable("SOULCOMPUTERUSE_DIAGNOSTICS") == "1";
@@ -700,6 +729,13 @@ internal sealed class NewSessionHost : IDisposable
                 }
 
                 current = current.InnerException;
+            }
+
+            if (_lastExtendedDisconnectReason is int extendedDisconnectReason)
+            {
+                described += Environment.NewLine
+                    + "  extended disconnect reason: "
+                    + extendedDisconnectReason.ToString(CultureInfo.InvariantCulture);
             }
 
             described += Environment.NewLine

@@ -113,6 +113,20 @@ public sealed class RdpControlSurface : IRdpControlSurface, IDisposable
     }
 
     /// <summary>
+    /// The control's extended disconnect reason for the last ended connection, read from the control on
+    /// its own thread. Only meaningful after <see cref="ConnectedState"/> reported idle.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The surface was already disposed.</exception>
+    public int ExtendedDisconnectReason
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _control.ExtendedDisconnectReason;
+        }
+    }
+
+    /// <summary>
     /// Parents the carrier to the product window and keeps it exactly on the picture rectangle.
     /// </summary>
     /// <remarks>

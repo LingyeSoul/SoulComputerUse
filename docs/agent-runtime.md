@@ -110,4 +110,4 @@ SoulComputerUse.Host.exe --new-session
 6. 运行 `scu shot --out <临时文件>`，应得到子会话桌面的 PNG。
 7. 运行 `scu click`、`scu type`、`scu key`，确认输入落在子会话而非控制台桌面。
 8. 关闭 Host 并确认，检查 owner 记录删除、单实例锁释放、子会话已注销、代理已退出。
-9. 若要复现失败原因，设置 `SOULCOMPUTERUSE_DIAGNOSTICS=1` 再运行，stderr 会附上异常的完整内层链。
+9. 若要复现失败原因，设置 `SOULCOMPUTERUSE_DIAGNOSTICS=1` 再运行，stderr 会输出各阶段 trace、连接状态序列（`observed connected states`）、子会话/登录事实，以及控件在回到 idle 时的 `extended-disconnect-reason` 和异常的完整内层链。

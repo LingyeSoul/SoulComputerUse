@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Windows.Forms;
 
 namespace SoulComputerUse.Windows.Rdp;
@@ -43,6 +44,26 @@ public sealed class RdpControlHost : AxHost
 
             dynamic client = ocx;
             return (int)client.Connected;
+        }
+    }
+
+    /// <summary>
+    /// The control's extended disconnect reason: why the last connection ended, as the control reports
+    /// it. It is only meaningful after the control reported a disconnected state; reading it before a
+    /// connection exists yields zero.
+    /// </summary>
+    public int ExtendedDisconnectReason
+    {
+        get
+        {
+            object? ocx = Ocx;
+            if (ocx is null)
+            {
+                return 0;
+            }
+
+            dynamic client = ocx;
+            return Convert.ToInt32(client.ExtendedDisconnectReason, CultureInfo.InvariantCulture);
         }
     }
 

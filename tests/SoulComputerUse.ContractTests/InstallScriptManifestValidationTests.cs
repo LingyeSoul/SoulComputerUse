@@ -47,6 +47,7 @@ public sealed class InstallScriptManifestValidationTests
         AssertScenarioRefused(output, "listed-file-missing", "missing from");
         AssertScenarioRefused(output, "parent-hop-key", "safe '/'-separated");
         AssertScenarioRefused(output, "absolute-path-key", "safe '/'-separated");
+        AssertScenarioRefused(output, "missing-manifest", "v0.1.1");
     }
 
     /// <summary>Asserts that one scenario line reports a refusal carrying the expected reason.</summary>
@@ -81,7 +82,7 @@ public sealed class InstallScriptManifestValidationTests
                 throw "install.ps1 does not parse: $($parseErrors[0].Message)"
             }
 
-            $needed = @('Test-ManifestKey', 'Get-ManifestKeyForFile', 'Assert-ManifestFiles')
+            $needed = @('Test-ManifestKey', 'Get-ManifestKeyForFile', 'Assert-ManifestFiles', 'Get-InstallManifest')
             $functions = @($ast.FindAll({ param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $needed -contains $node.Name
             }, $true))
@@ -184,6 +185,14 @@ public sealed class InstallScriptManifestValidationTests
                     'C:/Windows/evil.dll' = $zeroHash
                 })) -Root $root -RequiredNames $required -ManifestName $manifestName | Out-Null
                 throw 'The absolute-path key was accepted.'
+            }
+
+            Invoke-Scenario 'missing-manifest' {
+                # A legacy release payload has no manifest at all.
+                $root = New-Payload 'missing-manifest'
+                Set-Content -LiteralPath (Join-Path $root 'a.exe') -Value 'main executable' -NoNewline
+                Get-InstallManifest -Root $root -ManifestName $manifestName -SupportedVersion 2 -Algorithm 'SHA-256' -RequiredNames $required | Out-Null
+                throw 'The payload without a manifest was accepted.'
             }
             """;
     }
