@@ -111,8 +111,7 @@ internal sealed class NewSessionHost : IDisposable
             bool operatorClosedWindow = _productWindow is not null && _productWindow.IsDestroyed;
 
             // A start that never reached ready must not leave its machine footprint behind: the child
-            // session it created answers a later connection without asking for a logon, the start-up
-            // entry it mounted would start an agent on the next logon of this account, and the ownership
+            // session it created answers a later connection without asking for a logon, and the ownership
             // record or the machine-wide switch may still be held. Clean every one of them before the
             // refusal is shown, so the operator can retry immediately.
             bool cleanupFailed = CleanupFailedStart();
@@ -150,28 +149,8 @@ internal sealed class NewSessionHost : IDisposable
     }
 
     /// <summary>
-    /// Removes the start-up entry the before-connect segment mounted, on every exit path. A removal
-    /// that fails is reported, because a leftover entry starts the agent on this account's next logon
-    /// and the agent's own console gate is the only thing that would stop it.
-    /// </summary>
-    private static void RemoveAgentBootstrap()
-    {
-        try
-        {
-            ChildSessionAgentBootstrap.Remove();
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            Console.Error.WriteLine(
-                SessionErrorCodeNames.ToWireName(SessionErrorCode.ManualIntervention)
-                + " The child-session agent start-up entry could not be removed; the agent will refuse to run on the next console logon. Cause: "
-                + error.Message);
-        }
-    }
-
-    /// <summary>
     /// Releases everything a start that never reached ready may have taken: the child session it
-    /// created, the machine-wide child-session switch, the start-up entry, the agent connection, the
+    /// created, the machine-wide child-session switch, the agent connection, the
     /// ownership record and finally the single-instance lock. Every step is attempted even when an
     /// earlier one fails, so one broken port cannot hide another.
     /// </summary>
@@ -198,8 +177,6 @@ internal sealed class NewSessionHost : IDisposable
                 failures.Add(error);
             }
         }
-
-        RemoveAgentBootstrap();
 
         // The owner pipe stops before the record disappears, then the lock is released. The release
         // helper attempts all three steps and aggregates failures, so a failed delete cannot leave the
@@ -310,7 +287,13 @@ internal sealed class NewSessionHost : IDisposable
                 ownerPipe,
                 new WindowsProcessSessionLookup(),
                 result,
-                UpdateProductStatus));
+                UpdateProductStatus),
+            segment => ChildSessionAgentBootstrap.LaunchAndAttach(
+                launchRequest,
+                _logonTracker?.CreatedSessionId ?? 0,
+                waitClock,
+                productWindowClosed,
+                segment.Execute));
 
         // The session snapshot is taken before the connection: the one session id that appears afterwards
         // is the session this run created, so no leftover or another account's session can answer the logon
@@ -481,15 +464,12 @@ internal sealed class NewSessionHost : IDisposable
             // already released the lock and the record. What must not survive is a child session this run
             // created, because it answers the next connection without asking the operator to log on.
             ReleaseUnfinishedChildSession();
-            RemoveAgentBootstrap();
             Dispose();
             return 0;
         }
 
         try
         {
-            RemoveAgentBootstrap();
-
             // Use the session id recorded at attach time. Re-reading it from the live agent process
             // fails as soon as the agent exits, which would skip teardown exactly when the process
             // needs it most and leave a ready record for the next start to trip over.

@@ -116,9 +116,7 @@ public static class AgentSessionRunner
             throw;
         }
 
-        // The child session's desktop shell is already running: the Run entry that starts this agent
-        // is read by explorer itself at logon (see ChildSessionAgentBootstrap). Launching explorer.exe
-        // here would open a File Explorer window on every start.
+        // Windows starts the desktop shell independently. Starting it again opens File Explorer.
         DesktopSurface surface = new();
         BlockedGuard blockedGuard = new();
         GuardedDesktopSurface guarded = new(surface, blockedGuard);

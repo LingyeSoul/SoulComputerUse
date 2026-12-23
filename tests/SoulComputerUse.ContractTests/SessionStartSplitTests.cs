@@ -46,7 +46,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void TheBeforeConnectSegmentRunsEveryStageInTheContractOrder()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = true;
 
         BeforeConnectResult result = fixture.Segment.Execute();
@@ -79,8 +79,8 @@ public sealed class SessionStartSplitTests
         AgentLaunchRequest request = CreateLaunchRequest();
         Assert.AreEqual(
             AgentLaunchCommandLine.Build(request.ExecutablePath, request.SessionId, request.Nonce, request.AuthTier, request.GateStrength),
-            ChildSessionAgentBootstrap.Read(),
-            "A completed segment leaves the start-up entry mounted with the same command line the alternate-shell property carries, because a child session ignores StartProgram and its shell starts the agent from this entry.");
+            fixture.Launch.StartProgram,
+            "The alternate shell must carry the exact agent binding.");
 
         CollectionAssert.AreEqual(
             new List<SessionStartStage>
@@ -100,7 +100,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AStartThatEnabledTheSwitchRewritesTheRecordWithTheMarkerAfterTheElevation()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
 
         BeforeConnectResult result = fixture.Segment.Execute();
@@ -136,7 +136,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void TheNoneTierRefusesReleasesTheLockAndDeletesTheRecordItWrote()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Tier.Tier = AuthTier.None;
 
         SessionStartException error = Assert.ThrowsExactly<SessionStartException>(() => fixture.Segment.Execute());
@@ -151,7 +151,6 @@ public sealed class SessionStartSplitTests
         Assert.AreEqual(0, fixture.Gate.ProbeCount, "A refused tier must not read the machine's switch.");
         Assert.AreEqual(0, fixture.Gate.EnableCalls);
         Assert.IsEmpty(fixture.Launch.Writes, "A refused start must never write the alternate-shell properties.");
-        Assert.IsNull(ChildSessionAgentBootstrap.Read(), "A refused start must leave no start-up entry behind: the tier refuses before the entry is mounted.");
         Assert.IsNull(fixture.Segment.AuthTier, "A refused tier is not reported as a probed one.");
 
         CollectionAssert.AreEqual(
@@ -168,7 +167,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AFailedSweepRefusesWithManualInterventionAndRunsNothingAfterIt()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Sweep.Failure = new InvalidOperationException(
             "manual_intervention_required: a child session survived the logoff request.");
 
@@ -197,7 +196,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ADeclinedElevationRefusesWithItsOwnCodeAndCleansUp()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
         fixture.Gate.Elevation = new ElevationResult(false, ElevationFailure.Declined, 1223);
 
@@ -220,7 +219,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AnUnavailableElevationRefusesWithItsOwnCode()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
         fixture.Gate.Elevation = new ElevationResult(false, ElevationFailure.Unavailable, 2);
 
@@ -235,7 +234,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AHelperFailureRefusesAsChildSessionsDisabled()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
         fixture.Gate.Elevation = new ElevationResult(false, ElevationFailure.HelperFailed, 3);
 
@@ -250,7 +249,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AHelperThatReportedSuccessButLeftTheSwitchOffIsRefused()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
         fixture.Gate.EnablesOnSuccess = false;
 
@@ -269,7 +268,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AHeldLockRefusesBeforeTheRecordIsRead()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Lock.HeldElsewhere = true;
 
         SessionStartException error = Assert.ThrowsExactly<SessionStartException>(() => fixture.Segment.Execute());
@@ -283,7 +282,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ARecordThatCannotBeTakenOverRefusesAndIsNeverDeleted()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.NotTakeable;
 
         SessionStartException error = Assert.ThrowsExactly<SessionStartException>(() => fixture.Segment.Execute());
@@ -298,7 +297,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ATakeOverRecordIsDeletedBeforeTheStartingRecordReplacesIt()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.TakeOver;
 
         BeforeConnectResult result = fixture.Segment.Execute();
@@ -342,7 +341,7 @@ public sealed class SessionStartSplitTests
         // The crashed owner turned the machine-wide switch on and died before its teardown could restore
         // it. The taken-over record is the only witness, so the restore has to run before the record is
         // deleted, and a machine that still reports the switch as on is the machine the record describes.
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.TakeOver;
         fixture.Records.TakeOverChildSessionsOpenedByUs = true;
 
@@ -363,7 +362,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ATakeOverDoesNotRestoreASwitchThatAlreadyReadsOff()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.TakeOver;
         fixture.Records.TakeOverChildSessionsOpenedByUs = true;
         fixture.Gate.Enabled = false;
@@ -379,7 +378,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ATakeOverOfARecordThatDoesNotNameTheSwitchNeverTouchesIt()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.TakeOver;
         fixture.Gate.Enabled = true;
 
@@ -391,7 +390,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ATakeOverRefusesWhenTheCrashedOwnersSwitchCannotBeRestored()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Records.ReadStatus = OwnerRecordStatus.TakeOver;
         fixture.Records.TakeOverChildSessionsOpenedByUs = true;
         fixture.Switch.Fail = true;
@@ -412,7 +411,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void TheSweepReceivesTheChildSessionIdTheTakenOverRecordNamed()
     {
-        using BeforeConnectFixture takeOver = new();
+        BeforeConnectFixture takeOver = new();
         takeOver.Records.ReadStatus = OwnerRecordStatus.TakeOver;
 
         takeOver.Segment.Execute();
@@ -422,7 +421,7 @@ public sealed class SessionStartSplitTests
             takeOver.Sweep.RecordedChildSessionId,
             "The taken-over record is deleted before the sweep runs, so the child session id it named has to reach the sweep as an argument; without it the sweep could only judge by station shape, which cannot tell this product's leftover from a person's session.");
 
-        using BeforeConnectFixture absent = new();
+        BeforeConnectFixture absent = new();
 
         absent.Segment.Execute();
 
@@ -435,7 +434,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ADeniedPolicyValueRefusesBeforeElevationAndNamesTheValue()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Gate.Enabled = false;
         fixture.Gate.Policy[PolicyValue.RdpInbound] = PolicyState.Denied;
 
@@ -451,7 +450,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void AnAlternateShellWriteThatDidNotStickRefusesAndCleansUp()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
         fixture.Launch.IgnoreWrites = true;
 
         SessionStartException error = Assert.ThrowsExactly<SessionStartException>(() => fixture.Segment.Execute());
@@ -464,7 +463,7 @@ public sealed class SessionStartSplitTests
     [TestMethod]
     public void ASecondRunOfTheBeforeConnectSegmentIsRefused()
     {
-        using BeforeConnectFixture fixture = new();
+        BeforeConnectFixture fixture = new();
 
         fixture.Segment.Execute();
 
@@ -915,16 +914,10 @@ public sealed class SessionStartSplitTests
     /// <summary>
     /// The before-connect segment plus the fakes it is composed from and the call log of one case.
     /// </summary>
-    /// <remarks>
-    /// The segment mounts the real start-up entry in the current user's <c>Run</c> key, so the fixture
-    /// starts from a removed entry and removes it again when the case ends: a test that leaked the entry
-    /// would start an agent on this account's next logon.
-    /// </remarks>
-    private sealed class BeforeConnectFixture : IDisposable
+    private sealed class BeforeConnectFixture
     {
         internal BeforeConnectFixture()
         {
-            ChildSessionAgentBootstrap.Remove();
             Calls = [];
             Handle = new TrackingHandle(Calls);
             Lock = new FakeLockAcquire(Handle, Calls);
@@ -946,11 +939,6 @@ public sealed class SessionStartSplitTests
                 CreateLaunchRequest(),
                 Control,
                 Launch);
-        }
-
-        public void Dispose()
-        {
-            ChildSessionAgentBootstrap.Remove();
         }
 
         internal List<string> Calls { get; }

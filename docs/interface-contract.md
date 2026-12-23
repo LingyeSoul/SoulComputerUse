@@ -1,4 +1,4 @@
-# SoulComputerUse 接口契约（v2.8 · 定稿：单实例锁句柄模型、全机唯一锁、确认即注销、同账户 child session 地基（helper exe 经 UAC 开启/关回）、临时 HKCU Run 启动项拉起代理（v2.7：RDP alternate shell 在 child session 下经 2026-10-27 实测被忽略，机制改定，见 §3.1）、门禁三档——`hello-enrolled` Hello 强验证 / `system-credential` **子会话系统登录验证**（2026-10-26 用户实测确认：全新子会话先出 Windows 登录界面、密码由用户亲手输入；连接前必须确认无遗留已登录子会话）/ `none` 拒启；agent 请求建会话（`scu start` / `start_session`：本地拉起宿主窗口，登录仍由操作者亲手完成；登录等待期按 `E_NOT_READY` 可重试））
+# SoulComputerUse 接口契约（v2.8 · 定稿：单实例锁句柄模型、全机唯一锁、确认即注销、同账户 child session 地基（helper exe 经 UAC 开启/关回）、等子会话 explorer 出现后用无触发器的临时计划任务按会话号拉起代理（v2.8：RDP alternate shell 与临时 HKCU Run 启动项在 child session 下经 2026-10-27 / 2026-12-23 实测均未拉起代理，机制改定，见 §3.1）、门禁三档——`hello-enrolled` Hello 强验证 / `system-credential` **子会话系统登录验证**（2026-10-26 用户实测确认：全新子会话先出 Windows 登录界面、密码由用户亲手输入；连接前必须确认无遗留已登录子会话）/ `none` 拒启；agent 请求建会话（`scu start` / `start_session`：本地拉起宿主窗口，登录仍由操作者亲手完成；登录等待期按 `E_NOT_READY` 可重试））
 
 > 范围：会话状态机、错误码、单实例锁、代理启动与自退、IPC、MCP 工具、CLI 命令、凭据流程、关闭语义、坐标模型、脱敏与日志白名单、非目标。
 > 本文全部使用虚构占位值（`example-session`、`192.0.2.10`、`/path/to/project`、`REDACTED`），不含真实路径、账户与机器信息。
@@ -113,16 +113,18 @@
   4. 记录中 `state` ∈ {`disconnected`, `closing`} 或 `acquiredAt` 距今超过 24 小时。
 - 接管前后均写结构化日志；接管失败（文件损坏、字段缺失）不静默清理。
 
-### 3.1 代理启动生命周期（临时 HKCU Run 启动项拉起；会话期间挂载、结束即删）
+### 3.1 代理启动生命周期（等子会话 Explorer 出现后，用无触发器的临时计划任务按会话号拉起；接入或失败即删）
 
 - **地基形态（已定稿，v1.7 修正）**：虚拟桌面 = **同账户 child session**，由 RDP ActiveX `ConnectToChildSession` 属性建立。**子会话能力是系统级开关（`WTSEnableChildSessions`），干净机器默认关闭；开启与关闭都需要管理员权限；改完立即生效，无需重启**（本机实验证实：开启后 child session 可建、主控制台会话全程存活、注销干净；本机曾误当默认开启，实为早年研究所改）。开关生命周期见 §3.1.1。
 - **账户前提（硬约束）**：**子会话与宿主是同一个 Windows 账户**（child session 继承当前登录身份）。契约不支持「子会话用别的 Windows 账户」；账户一致性由 §4 握手的对端 SID 校验承担，不一致判 `E_IPC_PEER`，不另立检测入口。
-- **拉起方式（v2.7 修正：旧机制经实测证伪后改定）**：**连接前把代理命令行挂载为本账户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 启动项**（值名 `SoulComputerUse.ChildSessionAgent`），会话结束（正常关闭与拒绝退出两条路径）删除。child session 与宿主同账户、读同一 HKCU 配置单元：其桌面外壳登录时读取 Run 启动项并拉起代理。
-  - **旧机制废弃理由（2026-10-27 真机证据）**：RDP `StartProgram`/alternate shell 属性在 child session 下被 Windows 忽略——属性写入并回读为真，但子会话照常启动完整桌面（进程表实测：explorer/sihost/taskhostw 全在、代理未启动、代理日志零新增；对照官方文档：child session 为环回自动登录会话，不提示凭据、无登录屏，文档亦未提供任何 shell 定制入口）。连接参数仍保留该属性的写入与回读验证（未来 Windows 若支持则自动生效），但不再作为拉起依据。
-  - **对 v2.6「注册表零落地」与「RunOnce 已废弃」条款的修订**：废弃 RunOnce 的唯一理由（零落地目标）与机制现实冲突——alternate shell 路线已被证伪，同账户、普通权限的宿主没有第三条在子会话内起进程的路（`WTSQueryUserToken`/`CreateProcessAsUser` 需 SYSTEM）。故恢复注册表路线并加约束：**仅在会话生命周期内挂载**（与子会话开关同一对称记账模式），**结束必删**（含拒绝退出路径，`NewSessionHost` 两条退出路径均执行删除），**崩溃残留由代理三闸兜底**（在 console 会话被启动即自拒退出，仅留一条日志，无其他影响）。
-  - 值内容 = 代理 exe 路径 + 绑定参数（见 §4），**绝不含任何凭据**；nonce 在挂载窗口内可被同账户进程经注册表读取的风险与旧机制（命令行经连接属性传递）等同，管道 DACL + 对端 SID 校验仍是主认证。
+- **拉起方式（v2.8 修正：Run 启动项经实测证伪后改定，2026-12-23）**：Host 在连接前记录已有的 Windows 会话；登录后由 `DeferredAfterLogon` 把本次跟踪到的会话号交给 `ChildSessionAgentBootstrap`。代理**不再经任何启动项拉起**，而是：每 200 毫秒检查组中该会话是否已有 shell（`explorer`），最多等 30 秒，用户关窗即可取消；shell 出现后用**当前账号的交互令牌**注册一个**无触发器、普通权限、无时限**的临时计划任务，任务定义只存 `$(Arg0)`，绑定参数（见 §4）在调用时经 `IRegisteredTask.RunEx(parameters, TASK_RUN_USE_SESSION_ID, sessionId, account)` 传入并**指定目标会话号**；接入沿用原管道、nonce、对端账号与代理端会话检查，接入或失败后 `finally` 删除任务。
+  - **注册表零落地的恢复**：§3.1 早前的「临时 HKCU Run 启动项」方案（值名 `SoulComputerUse.ChildSessionAgent`）连同其挂载/清理代码一起移除——`BeforeConnectSegment` 只保留 alternate shell 属性的写入与回读校验，`NewSessionHost` 不再有启动项清理路径。此前的「对 v2.6 注册表零落地的修订」随之失效：本产品不再写任何 HKCU 值。
+  - **旧方案废弃理由（2026-10-27 与 2026-12-23 真机证据）**：alternate shell 属性在 child session 下被 Windows 忽略（属性写入回读为真，子会话照常启动完整桌面：explorer/sihost/taskhostw 全在、代理未启动、代理日志零新增）。改用 HKCU Run 后，启动项可写可回读、目标文件存在，但子会话 shell 在登录后已结束 Run 枚举，未见代理执行记录；同一机器改用 RunOnce 对照亦未接入。反证在另一侧：同一台机器、原版代理，等子桌面后定向启动到该会话即进入 ready（第一版补丁按 WTS「已登录」立即调度仍失败一次；第二版等 explorer 出现后连续两次成功）。故失败点判定为「Windows 未在子会话执行启动项」，底层原因仍未查明；「已登录」与「桌面可执行任务」之间存在时序风险，最终实现保留 explorer 等待。
+  - **时序与残留**：explorer 等待（30 秒上限）与原 45 秒管道接入窗口分别计时，登录后失败的耗时不再固定约 48 秒。不再有启动项残留；残留面收敛为接入失败的临时计划任务（强制终止 Host 可能跳过清理，任务无触发器、之后不会再起进程）与既有所有权记录。代理在 console 会话被启动即自拒退出，三闸兜底不变。
+  - 任务定义只存代理 exe 路径与 `$(Arg0)`，**绑定参数与 nonce 不落在已注册定义里**，只在 `RunEx` 调用的参数中传一次；任务在同一次调用内删除，暴露窗口比原 Run 值更短。绑定参数（见 §4）**绝不含任何凭据**；管道 DACL + 对端 SID 校验仍是主认证。
+  - 目标会话校验 fail-closed：会话号 ≤ 0、等于宿主自身会话、等于当前活动控制台会话，一律拒绝（`ValidateTarget`）——代理只允许在本次新建的子会话里启动。
   - 代理不再是外壳（explorer 由系统正常启动），代理启动后无需再拉起 explorer；`shell-missing` 阻塞原因保留定义，正常路径不再触发。
-- 安全靠**可审计**：不隐藏、不伪装、不改策略、不碰杀软白名单；注册表写入仅限上述单个 Run 值（HKCU、当前用户、会话期内存在、可审计）；子会话开关经系统 API（UAC 授权后）变更，且只在我们开的那个会话结束时按标记关回。
+- 安全靠**可审计**：不隐藏、不伪装、不改策略、不碰杀软白名单；计划任务仅限本次启动、当前账号、交互令牌、普通权限、无触发器、接入或失败即删，不设常驻；子会话开关经系统 API（UAC 授权后）变更，且只在我们开的那个会话结束时按标记关回。
 
 ### 3.1.1 子会话系统开关生命周期（`WTSEnableChildSessions`）
 
@@ -150,7 +152,7 @@
 | 认领闸 | 自身 WTS 会话 ID（整数）等于所有权记录中的 `subagentWtsSessionId`，且窗口站 `WinSta0`、桌面 `Default` | 立即退出（`E_AGENT_WRONG_SESSION`），日志写明命中认领闸 |
 | 无主闸 | 启动后 30 秒内被宿主通过命名管道认领 | 自行退出（`E_AGENT_UNCLAIMED`），非 0 退出码 |
 
-代理在任何一道闸触发退出时**直接退出**（alternate shell 拉起无注册表启动项可删）。
+代理在任何一道闸触发退出时**直接退出**（拉起方是临时计划任务，任务在接入或失败后由拉起方删除，代理侧无启动项可删）。
 
 ### 3.3 唯一连接入口与状态链（M2 硬要求）
 
@@ -164,7 +166,7 @@
 
 - **管道名**：`SoulComputerUse.agent.{sessionId}`（sessionId 为随机会话 ID，不含用户名）。
 - **管道安全**：创建时显式 DACL，只放行宿主 SID 与代理 SID；连接后宿主调 `GetNamedPipeClientProcessId` 取对端 PID 并校验其 token SID 与预期账户一致，不匹配即断开（`E_IPC_PEER`）；代理侧对称校验服务端身份。
-- **绑定**：宿主建立 RDP 连接时生成一次性 nonce（128 位随机数），随 alternate shell 启动命令行传给代理（`/path/to/project/agent.exe --nonce <REDACTED>`）；**单次有效**——握手成功即作废，代理退出或 30 秒未认领也作废；**绝不入日志与错误消息**。残余风险如实记：nonce 在启动到握手完成的窗口内可被同账户进程经命令行读到；管道的 DACL + SID 校验是主认证，nonce 只做会话绑定，不承担保密职责。
+- **绑定**：宿主建立 RDP 连接时生成一次性 nonce（128 位随机数），随拉起参数传给代理（代理 exe 路径 + `--session <REDACTED> --nonce <REDACTED>`）；**单次有效**——握手成功即作废，代理退出或 30 秒未认领也作废；**绝不入日志与错误消息**。残余风险如实记：nonce 在启动到握手完成的窗口内可被同账户进程经命令行读到；管道的 DACL + SID 校验是主认证，nonce 只做会话绑定，不承担保密职责。
 - **消息格式**：单行 JSON + `\n` 分隔，UTF-8；每帧结构：
 
 ```json
@@ -283,7 +285,7 @@ CLI 与 MCP server 默认作为 §3 的 IPC 客户端连接 owner 进程；`star
 ### 7.3 历史与关联
 
 - `awaiting-credentials` 状态语义：**RDP 窗口正在显示 Windows 登录界面、等待用户本人登录**（子会话系统登录验证，每次全新会话必经）；`hello-enrolled` 档开工时的 Hello 验证同样进本状态。应用与 agent 全程不接触任何凭据。
-- 子会话代理拉起方式见 §3.1（RDP alternate shell，注册表零落地），启动参数不含任何凭据材料。
+- 子会话代理拉起方式见 §3.1（等子会话 explorer 出现后，用无触发器的临时计划任务按会话号拉起），启动参数不含任何凭据材料。
 - 历史背景：用户最初要求「每次人工输密码」；后追加「支持本地账号密码验证等方式、不写死 Hello、按设备能力分档」，即本节三档。
 
 ## 8. 关闭语义契约（定案 ③）

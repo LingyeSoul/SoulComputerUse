@@ -54,14 +54,18 @@ internal sealed class DeferredAfterLogon : ISessionStartAfterLogon
     private readonly CapturingBeforeConnect _beforeConnect;
     private readonly Func<BeforeConnectResult, AfterLogonSegment> _factory;
 
+    private readonly Func<AfterLogonSegment, AfterLogonResult> _launchAndAttach;
+
     internal DeferredAfterLogon(
         CapturingBeforeConnect beforeConnect,
-        Func<BeforeConnectResult, AfterLogonSegment> factory)
+        Func<BeforeConnectResult, AfterLogonSegment> factory,
+        Func<AfterLogonSegment, AfterLogonResult> launchAndAttach)
     {
         ArgumentNullException.ThrowIfNull(beforeConnect);
         ArgumentNullException.ThrowIfNull(factory);
         _beforeConnect = beforeConnect;
         _factory = factory;
+        _launchAndAttach = launchAndAttach ?? throw new ArgumentNullException(nameof(launchAndAttach));
     }
 
     /// <summary>The segment that ran, or null before this phase was reached.</summary>
@@ -76,6 +80,6 @@ internal sealed class DeferredAfterLogon : ISessionStartAfterLogon
 
         AfterLogonSegment segment = _factory(beforeConnect);
         Segment = segment;
-        return segment.Execute();
+        return _launchAndAttach(segment);
     }
 }

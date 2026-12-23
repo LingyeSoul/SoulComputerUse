@@ -54,11 +54,17 @@ public static class AgentLaunchCommandLine
         GateStrength? gateStrength)
     {
         string commandExecutable = FormatExecutablePath(executablePath);
+        return $"{commandExecutable} {BuildArguments(sessionId, nonce, authTier, gateStrength)}";
+    }
+
+    /// <summary>Builds the arguments for launchers which take the executable path separately.</summary>
+    internal static string BuildArguments(string sessionId, string nonce, AuthTier? authTier, GateStrength? gateStrength)
+    {
         string normalizedSessionId = NormalizeSessionId(sessionId);
         EnsureNonce(nonce);
 
         string declaration = RenderDeclaration(authTier, gateStrength);
-        return $"{commandExecutable} {BootstrapMarker} {SessionOption} {normalizedSessionId} {NonceOption} {nonce}{declaration}";
+        return $"{BootstrapMarker} {SessionOption} {normalizedSessionId} {NonceOption} {nonce}{declaration}";
     }
 
     /// <summary>

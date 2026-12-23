@@ -51,7 +51,14 @@ public sealed class SingleConnectionPathStructuralTests
         int entryPointCalls = 0;
         foreach (string source in sources)
         {
-            int calls = CountControlConnectCalls(File.ReadAllText(source));
+            string text = File.ReadAllText(source);
+            // Only this exact COM call connects to Task Scheduler, not the RDP control.
+            if (Relative(root, source) == "src/SoulComputerUse.Windows/ChildSessions/ChildSessionAgentBootstrap.cs")
+            {
+                text = text.Replace("taskScheduler.Connect();", string.Empty, StringComparison.Ordinal);
+            }
+
+            int calls = CountControlConnectCalls(text);
             if (calls == 0)
             {
                 continue;

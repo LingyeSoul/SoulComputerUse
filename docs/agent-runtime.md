@@ -14,7 +14,7 @@ CLI / MCP ── SoulComputerUse.owner ── Host（owner，持单实例锁）
 - owner 管道承载七个工具，由 `SessionOwnerService` 与 `NamedPipeSessionServer` 提供。
 - agent 管道承载同一组工具，由 `AgentPipeServer` 提供；连接前校验当前用户 SID、显式 DACL 与 nonce。
 - 两条管道的名字、握手和信任边界不同，不得混用。
-- 代理进程以**窗口子系统**（`WinExe`）构建：子会话的 `Run` 启动项拉起它时不会出现控制台窗口；只有手工从终端启动时，代理才附加到调用方的控制台，标准错误才有读者。
+- 代理进程以**窗口子系统**（`WinExe`）构建：被拉起方在子会话内启动它时不会出现控制台窗口；只有手工从终端启动时，代理才附加到调用方的控制台，标准错误才有读者。
 - 工具调用不落盘：截图经管道以 base64 帧返回，CLI 仅在显式指定 `--out` 时写文件。会话生命周期内的磁盘写入只有所有权记录（每次状态迁移一次）与代理诊断日志（每个事件一行）。
 
 ## 1.1 画面路径
@@ -63,7 +63,7 @@ SoulComputerUse.SessionAgent.exe --scu-bootstrap --session <uuid> --nonce <32-he
 2. 认领闸：读取当前用户的 owner 记录；记录不存在时最多等待 25 秒；`subagentWtsSessionId = 0` 时视为“等待宿主通过管道认领”。
 3. 窗口站闸：必须是 `WinSta0\Default`。
 4. 门禁探测：Hello 已登记 → `hello-enrolled/strong`；否则有交互式登录令牌 → `system-credential/login`；否则 `none` 拒绝启动。探测失败按 fail-closed 处理。
-5. 开始监听 agent 管道。不启动 explorer：子会话的桌面外壳由系统在登录时启动，代理本身就是被该外壳读取 `Run` 启动项拉起的。
+5. 开始监听 agent 管道。不启动 explorer：子会话的桌面外壳由系统在登录时启动，代理由宿主等该外壳出现后用临时计划任务拉起（见 interface-contract.md §3.1）。
 6. 30 秒内没有宿主完成 nonce 握手则退出。
 
 ## 4. Host 附加模式
@@ -85,9 +85,9 @@ SoulComputerUse.Host.exe --new-session
 
 - 不需要任何参数：会话 UUID 与绑定 nonce 由 Host 生成，不接受外部传入。
 - 三段时序：
-  1. **连接前**：取单实例锁 → 读/接管所有权记录（**捕获记录中的 `subagentWtsSessionId` 作为 sweep 的精确证据**，记录随后即删）→ 写 `starting` → 探测档位（`none` 拒绝）→ 遗留子会话 sweep（证据规则见 interface-contract.md §3.3：Active 会话不杀、id+同账户精确匹配、空站名+Disconnected+同账户实测形态、判定不出交人工）→ 子会话开关（必要时提权并回读）→ 写 alternate shell 属性。
+  1. **连接前**：取单实例锁 → 读/接管所有权记录（**捕获记录中的 `subagentWtsSessionId` 作为 sweep 的精确证据**，记录随后即删）→ 写 `starting` → 探测档位（`none` 拒绝）→ 遗留子会话 sweep（证据规则见 interface-contract.md §3.3：Active 会话不杀、id+同账户精确匹配、空站名+Disconnected+同账户实测形态、判定不出交人工）→ 子会话开关（必要时提权并回读）→ 写 alternate shell 属性（仍写入并回读校验，但不作为拉起依据）。
   2. **连接**：唯一入口发起 RDP 连接；窗口显示 Windows 登录界面，标题栏进入 `awaiting-credentials`；等待期间持续泵消息，因此登录界面正常绘制。
-  3. **登录后**：用户亲手登录 → 代理作为 alternate shell 启动 → 连接 agent 管道 → 写 `subagentWtsSessionId` → 启动 owner 管道 → `connecting` → `ready`。
+  3. **登录后**：用户亲手登录 → 等本次跟踪的子会话出现 explorer（≤30 秒，可取消）→ 用无触发器的临时计划任务按会话号拉起代理，接入或失败后删除任务 → 连接 agent 管道 → 写 `subagentWtsSessionId` → 启动 owner 管道 → `connecting` → `ready`。
 - 登录档不可跳过：控件若从 `connecting` 直跳 `connected`（`2 → 1`），判 `E_STATE` 并中止，不进入登录后段。
 - 等待上限 10 分钟；超时按 `E_AGENT_TIMEOUT` 中止。
 
